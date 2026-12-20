@@ -1,0 +1,267 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>КОМНАТА — NIGHTMARE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#08090d;color:white;font-family:Arial;text-align:center;overflow:hidden}
+h1{font-size:22px;letter-spacing:3px;margin:10px}
+#stats{display:flex;justify-content:space-around;font-weight:bold;margin:8px;font-size:14px}
+canvas{width:min(96vw,900px);height:auto;max-height:68vh;aspect-ratio:16/10;border:3px solid #444;image-rendering:pixelated;background:#17191e}
+#hint{color:#ffd27b;font-size:13px;padding:8px}
+.controls{display:flex;justify-content:center;align-items:center;gap:30px}
+.pad{display:grid;grid-template-columns:42px 42px 42px;gap:3px}
+button{background:#242b36;color:white;border:1px solid #657185;border-radius:8px;font-size:18px;padding:9px}
+#hit{background:#a52a38;padding:20px;font-size:17px}
+</style>
+</head>
+<body>
+<h1>КОМНАТА: NIGHTMARE</h1>
+<div id="stats">
+<span id="wave">ВОЛНА 0/11</span>
+<span id="hp">❤️ 100</span>
+<span id="kills">☠ 0</span>
+</div>
+<canvas id="c" width="960" height="600"></canvas>
+<div id="hint">20 секунд разминки. Осмотрись. Они уже где-то рядом...</div>
+<div class="controls">
+<div class="pad">
+<span></span><button data-k="w">⬆</button><span></span>
+<button data-k="a">⬅</button><button data-k="s">⬇</button><button data-k="d">➡</button>
+</div>
+<button id="hit">⚔ АТАКА</button>
+</div>
+<script>
+const c=document.querySelector("#c"),g=c.getContext("2d");
+const W=960,H=600;
+let keys={},player={x:480,y:390,hp:100,angle:-Math.PI/2};
+let spiders=[],bullets=[],particles=[],boss=null;
+let wave=0,kills=0,phase="warmup",time=20,spawn=0;
+let attackCD=0,gameEnd=false,clock=0;
+
+function rect(x,y,w,h,color){
+g.fillStyle=color;g.fillRect(x,y,w,h);
+}
+function text(t,x,y,size=20,color="white"){
+g.fillStyle=color;g.font="bold "+size+"px Arial";g.fillText(t,x,y);
+}
+function room(){
+rect(0,0,W,H,"#171a20");
+// Wooden floor
+for(let y=35;y<565;y+=42){
+rect(30,y,900,2,"#29272a");
+for(let x=30+(y%3)*15;x<930;x+=100)rect(x,y+3,2,38,"#252329");
+}
+// Walls
+rect(0,0,960,28,"#55515a");
+rect(0,0,28,600,"#55515a");
+rect(932,0,28,600,"#55515a");
+rect(0,572,960,28,"#55515a");
+rect(28,28,904,7,"#77717a");
+// Carpet
+rect(325,230,340,235,"#593b38");
+rect(335,240,320,215,"#795047");
+rect(345,250,300,195,"#523a3a");
+for(let x=360;x<640;x+=28)rect(x,260,3,175,"#87615a");
+// Bed
+rect(55,55,250,155,"#302b30");
+rect(65,65,230,135,"#71616b");
+rect(75,75,210,115,"#a18c9a");
+rect(85,85,90,45,"#ddd1cf");
+rect(185,85,90,45,"#ddd1cf");
+rect(80,145,200,45,"#5b5264");
+// Desk
+rect(710,65,175,105,"#39251e");
+rect(720,75,155,85,"#785039");
+rect(755,90,60,35,"#182a36");
+rect(760,95,50,25,"#38647b");
+rect(825,135,25,15,"#d1b77a");
+// Wardrobe
+rect(735,390,155,140,"#33211c");
+rect(745,400,135,120,"#76503a");
+rect(810,400,3,120,"#38251f");
+rect(800,450,5,5,"#e3c18b");
+rect(825,450,5,5,"#e3c18b");
+// Window
+rect(380,28,200,12,"#777");
+rect(390,40,180,75,"#172b42");
+rect(475,40,5,75,"#8793a0");
+rect(390,75,180,5,"#8793a0");
+// Door
+rect(430,560,100,12,"#a08057");
+rect(440,545,80,27,"#66432e");
+// Lamp
+rect(55,270,45,45,"#453c35");
+g.fillStyle="#f1d58a";g.beginPath();g.arc(77,290,13,0,7);g.fill();
+}
+function spider(s){
+g.save();g.translate(s.x,s.y);
+let size=s.size||1;
+g.scale(size,size);
+let wob=Math.sin(clock*.012+s.x)*3;
+g.strokeStyle="#100d13";g.lineWidth=7;g.lineCap="round";
+for(let i=0;i<8;i++){
+let side=i<4?-1:1;
+let n=i%4;
+let yy=(n-1.5)*12;
+g.beginPath();g.moveTo(side*8,yy);
+g.lineTo(side*(24+wob),yy-10);
+g.lineTo(side*(37+wob),yy+((n%2)*18-9));
+g.stroke();
+g.strokeStyle="#766071";
+g.lineWidth=2;g.stroke();
+g.strokeStyle="#100d13";g.lineWidth=7;
+}
+g.fillStyle="#211820";g.beginPath();g.ellipse(0,0,19,23,0,0,7);g.fill();
+g.fillStyle="#493044";g.beginPath();g.ellipse(0,7,13,13,0,0,7);g.fill();
+g.fillStyle="#f32b39";
+g.beginPath();g.arc(-7,-8,4,0,7);g.arc(7,-8,4,0,7);g.fill();
+g.fillStyle="#fff";g.beginPath();g.arc(-7,-8,1.5,0,7);g.arc(7,-8,1.5,0,7);g.fill();
+g.restore();
+}
+function drawPlayer(){
+g.save();g.translate(player.x,player.y);g.rotate(player.angle);
+g.fillStyle="#08090d";g.beginPath();g.ellipse(0,3,17,21,0,0,7);g.fill();
+g.fillStyle="#345e83";g.fillRect(-13,-12,26,26);
+g.fillStyle="#b7a08a";g.beginPath();g.arc(0,-17,10,0,7);g.fill();
+g.fillStyle="#20252c";g.fillRect(-8,-27,16,8);
+g.fillStyle="#e0e0e0";g.fillRect(10,-5,20,5);
+g.restore();
+}
+function spawnSpider(){
+let side=Math.floor(Math.random()*4);
+let x=side===0?45:side===1?915:Math.random()*900+30;
+let y=side===2?45:side===3?555:Math.random()*520+40;
+spiders.push({x,y,hp:35+wave*8,speed:45+wave*7,size:0.8+Math.random()*.25,damage:8+wave});
+}
+function startWave(){
+wave++;spiders=[];
+if(wave===11){
+boss={x:480,y:100,hp:1500,max:1500,size:2.2,speed:38};
+document.querySelector("#hint").textContent="☠ ФИНАЛЬНЫЙ БОСС. ОГРОМНЫЙ ПАУК!";
+}else{
+for(let i=0;i<3+wave*2;i++)spawnSpider();
+document.querySelector("#hint").textContent="ВОЛНА "+wave+" — ОНИ В КОМНАТЕ!";
+}
+phase="fight";update();
+}
+function update(){
+document.querySelector("#wave").textContent="ВОЛНА "+wave+"/11";
+document.querySelector("#hp").textContent="❤️ "+Math.max(0,Math.ceil(player.hp));
+document.querySelector("#kills").textContent="☠ "+kills;
+}
+function attack(){
+if(gameEnd||attackCD>0)return;
+attackCD=.3;
+let target=null,dist=100;
+for(let s of spiders.concat(boss?[boss]:[])){
+let d=Math.hypot(s.x-player.x,s.y-player.y);
+if(d<dist){dist=d;target=s}
+}
+if(target){
+target.hp-=45;
+for(let i=0;i<8;i++)particles.push({x:target.x,y:target.y,vx:(Math.random()-.5)*140,vy:(Math.random()-.5)*140,t:.35});
+if(target.hp<=0){
+if(target===boss){
+boss=null;phase="win";gameEnd=true;
+document.querySelector("#hint").textContent="🏆 ТЫ ПОБЕДИЛ! КОМНАТА СПАСЕНА!";
+}else{
+spiders=spiders.filter(s=>s!==target);kills++;
+}
+}
+}
+}
+function move(dt){
+let dx=0,dy=0;
+if(keys.w||keys.ArrowUp)dy--;
+if(keys.s||keys.ArrowDown)dy++;
+if(keys.a||keys.ArrowLeft)dx--;
+if(keys.d||keys.ArrowRight)dx++;
+if(dx||dy){
+player.angle=Math.atan2(dy,dx);
+let l=Math.hypot(dx,dy);
+player.x+=dx/l*190*dt;
+player.y+=dy/l*190*dt;
+}
+player.x=Math.max(45,Math.min(915,player.x));
+player.y=Math.max(50,Math.min(550,player.y));
+}
+function darkness(){
+g.save();
+g.fillStyle="rgba(0,0,0,.79)";g.fillRect(0,0,W,H);
+let light=g.createRadialGradient(player.x,player.y,35,player.x,player.y,245);
+light.addColorStop(0,"rgba(255,230,165,.85)");
+light.addColorStop(.55,"rgba(255,220,150,.25)");
+light.addColorStop(1,"rgba(0,0,0,0)");
+g.globalCompositeOperation="destination-out";
+g.fillStyle=light;g.beginPath();g.arc(player.x,player.y,245,0,7);g.fill();
+g.restore();
+}
+function draw(){
+room();
+spiders.forEach(spider);
+if(boss){
+spider(boss);
+rect(340,12,280,14,"#222");
+rect(340,12,280*boss.hp/boss.max,14,"#d92736");
+text("КОРОЛЬ ПАУКОВ",390,48,17);
+}
+drawPlayer();
+particles.forEach(p=>{
+g.fillStyle="#e8c1a0";g.fillRect(p.x,p.y,4,4);
+});
+darkness();
+if(phase==="warmup"){
+rect(350,265,260,65,"rgba(0,0,0,.75)");
+text("РАЗМИНКА: "+Math.ceil(time),390,305,27,"#ffdf9a");
+}
+}
+let last=performance.now();
+function loop(now){
+let dt=Math.min((now-last)/1000,.04);last=now;clock=now;
+if(!gameEnd){
+move(dt);
+attackCD=Math.max(0,attackCD-dt);
+if(phase==="warmup"){
+time-=dt;
+if(time<=0)startWave();
+}else{
+spiders.forEach(s=>{
+let dx=player.x-s.x,dy=player.y-s.y,d=Math.hypot(dx,dy)||1;
+s.x+=dx/d*s.speed*dt;s.y+=dy/d*s.speed*dt;
+if(d<30)player.hp-=s.damage*dt;
+});
+if(boss){
+let dx=player.x-boss.x,dy=player.y-boss.y,d=Math.hypot(dx,dy)||1;
+boss.x+=dx/d*boss.speed*dt;boss.y+=dy/d*boss.speed*dt;
+if(d<65)player.hp-=22*dt;
+}
+if(wave<11&&spiders.length===0)startWave();
+if(player.hp<=0){
+gameEnd=true;phase="lose";
+document.querySelector("#hint").textContent="💀 ТЫ ПРОИГРАЛ. ОБИТАТЕЛИ КОМНАТЫ ПОБЕДИЛИ.";
+}
+}
+}
+particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.t-=dt});
+particles=particles.filter(p=>p.t>0);
+draw();update();requestAnimationFrame(loop);
+}
+window.addEventListener("keydown",e=>{
+keys[e.key]=true;
+if(e.code==="Space"){e.preventDefault();attack()}
+});
+window.addEventListener("keyup",e=>keys[e.key]=false);
+document.querySelectorAll("[data-k]").forEach(b=>{
+let k=b.dataset.k;
+b.addEventListener("pointerdown",e=>{e.preventDefault();keys[k]=true});
+["pointerup","pointerleave","pointercancel"].forEach(v=>b.addEventListener(v,()=>keys[k]=false));
+});
+document.querySelector("#hit").addEventListener("pointerdown",attack);
+update();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
